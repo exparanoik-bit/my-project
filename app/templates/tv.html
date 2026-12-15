@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Экран расписания</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0d1b2e;color:#fff;font-family:'Segoe UI',Arial,sans-serif;overflow:hidden;height:100vh;display:flex;flex-direction:column}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 28px;background:#12233c}
+.clock{font-size:52px;font-weight:700;color:#ffd76b}
+.date{font-size:22px;opacity:.85}
+.greeting{padding:10px 28px;font-size:20px;color:#9fd0ff;background:#152a47}
+.main{flex:1;display:flex;gap:16px;padding:16px 28px;min-height:0}
+.grid-col{flex:2;overflow:hidden;display:flex;flex-direction:column}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th{background:#1d3f6e;padding:10px;font-size:20px}
+td{border:1px solid #24486f;padding:6px;vertical-align:top;height:70px}
+.lesson{background:#1d3a5f;border-radius:8px;padding:6px 8px;margin:3px 0;font-size:15px}
+.lesson .subj{font-weight:700}
+.lesson .t{opacity:.75;font-size:13px}
+.lesson.sub{outline:2px dashed #ffb454}
+.side{flex:1;display:flex;flex-direction:column;gap:14px;min-width:280px}
+.box{background:#12233c;border-radius:12px;padding:16px}
+.box h3{color:#ffd76b;margin-bottom:8px;font-size:18px}
+.now-lesson{font-size:26px;color:#7be08a}
+.news{font-size:16px;line-height:1.5;white-space:pre-wrap}
+#scroller{transition:transform 1s ease}
+.autoscroll{animation:scrollUp 40s linear infinite}
+@keyframes scrollUp{0%{transform:translateY(0)}45%{transform:translateY(0)}50%{transform:translateY(-30%)}95%{transform:translateY(-60%)}100%{transform:translateY(-60%)}}
+</style>
+</head>
+<body>
+<header>
+  <div><div class="date" id="date"></div><div style="font-size:26px;font-weight:600">🏫 Расписание уроков</div></div>
+  <div class="clock" id="clock">--:--</div>
+</header>
+<div class="greeting" id="greeting">Доброе утро, школа! Желаем хорошего учебного дня! ☀️</div>
+<div class="main">
+  <div class="grid-col"><div id="wrap" style="overflow:hidden;flex:1"><table id="grid"></table></div></div>
+  <div class="side">
+    <div class="box"><h3>Сейчас</h3><div class="now-lesson" id="now">—</div><div id="next"></div></div>
+    <div class="box"><h3>Расписание звонков</h3><div id="bells"></div></div>
+    <div class="box"><h3>Новости школы</h3><div class="news" id="news">—</div></div>
+    <div class="box"><h3>Замены сегодня ↻</h3><div class="news" id="subs">нет замен</div></div>
+  </div>
+</div>
+<script>
+const DAYNAMES=["Воскресенье","Понедельник","Вторник","Среда","Четверг","Пятница","Суббота"];
+const DAYS=["Пн","Вт","Ср","Чт","Пт"];
+async function refresh(){
+  const g=await (await fetch("/api/schedule/grid?week=reference")).json();
+  let html="<tr><th style='width:60px'>№</th>"+g.days.map(d=>`<th>${d}</th>`).join("")+"</tr>";
+  for(const s of g.slots){
+    html+=`<tr><th>${s}</th>`;
+    for(const d of g.days){
+      let cell="";
+      for(const c of g.classes){
+        const x=g.cells[`${c.id}|${d}|${s}`];
+        if(x) cell+=`<div class="lesson${x.is_substitute?" sub":""}"><span class="subj">${c.name}. ${x.subject}${x.is_substitute?" ↻":""}</span><br><span class="t">${x.teacher}${x.room?" · каб."+x.room:""}</span></div>`;
+      }
+      html+=`<td>${cell}</td>`;
+    }
+    html+="</tr>";
+  }
+  const t=document.getElementById("grid");
+  t.innerHTML=html;
+  document.getElementById("wrap").firstChild.classList.add("autoscroll");
+  // подсветка текущего урока
+  const now=new Date(), di=now.getDay()-1;
+  const bells=(await (await fetch("/api/calendar")).json()).bells;
+  document.getElementById("bells").innerHTML=bells.map(b=>`<div>${b.lesson}: ${b.start}</div>`).join("");
+  const hh=now.getHours()*60+now.getMinutes();
+  let cur=null;
+  for(const b of bells){const [H,M]=b.start.split(":").map(Number);if(H*60+M<=hh)cur=b;}
+  if(di>=0&&di<5&&cur)document.getElementById("now").textContent=`Идёт ${cur.lesson}-й урок`;
+  else document.getElementById("now").textContent=di<0||di>4?"Сегодня выходной 🎉":"Ожидание звонка";
+}
+function tick(){const n=new Date();document.getElementById("clock").textContent=n.toTimeString().slice(0,5);
+document.getElementById("date").textContent=DAYNAMES[n.getDay()]+", "+n.toLocaleDateString("ru-RU");
+const h=n.getHours();document.getElementById("greeting").textContent=h<11?"Доброе утро, школа! Желаем хорошего учебного дня! ☀️":h<17?"Добрый день! Продуктивных уроков! 📚":"До свидания! Хорошего вечера! 🌙";}
+setInterval(tick,1000);tick();refresh();setInterval(refresh,60000);
+</script>
+</body>
+</html>

@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Школьное расписание — Завуч</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="logo">🏫 Расписание<small>школа до 2000 учеников</small></div>
+    <nav>
+      <button class="nav-btn active" data-tab="database">📚 База данных</button>
+      <button class="nav-btn" data-tab="teachers">👩‍🏫 Учителя</button>
+      <button class="nav-btn" data-tab="parallels">🏛️ Параллели</button>
+      <button class="nav-btn" data-tab="schedule">🗓️ Расписание</button>
+      <button class="nav-btn" data-tab="admin">⚙️ Администрирование</button>
+      <button class="nav-btn" data-tab="dev">🧪 Разработчик</button>
+    </nav>
+    <div class="side-footer"><a href="/tv" target="_blank">📺 Режим ТВ</a></div>
+  </aside>
+
+  <main class="content">
+    <!-- ===================== БАЗА ДАННЫХ ===================== -->
+    <section id="tab-database" class="tab active">
+      <h1>База данных</h1>
+      <div class="subtabs">
+        <button class="subtab active" data-sub="db-classes">Классы</button>
+        <button class="subtab" data-sub="db-rooms">Кабинеты</button>
+        <button class="subtab" data-sub="db-teachers">Учителя</button>
+        <button class="subtab" data-sub="db-subjects">Предметы</button>
+        <button class="subtab" data-sub="db-calendar">Учебный год и календарь</button>
+      </div>
+
+      <div id="db-classes" class="subtab-page active">
+        <div class="panel">
+          <h3>Создать классы</h3>
+          <div class="row">
+            <label>Параллель (класс)</label><input id="par-grade" type="number" value="5" min="1" max="11">
+            <label>Буквы</label><input id="par-letters" type="text" value="АБВГДЕЖ" size="10">
+            <button onclick="createClasses()">Создать параллель</button>
+          </div>
+          <div class="row">
+            <label>Диапазон</label>
+            <input id="gr-from" type="number" value="5" style="width:60px"> —
+            <input id="gr-to" type="number" value="9" style="width:60px">
+            <label>буквы</label><input id="gr-letters" value="АБВ" size="6">
+            <button onclick="createGradeRange()">Создать группу классов</button>
+          </div>
+        </div>
+        <table id="tbl-classes"><thead><tr><th>Класс</th><th>Классный руководитель</th></tr></thead><tbody></tbody></table>
+      </div>
+
+      <div id="db-rooms" class="subtab-page">
+        <div class="panel">
+          <h3>Создать кабинеты пулом</h3>
+          <div class="row">
+            <label>с №</label><input id="rm-from" type="number" value="1">
+            <label>по №</label><input id="rm-to" type="number" value="60">
+            <label>специализация</label><input id="rm-spec" placeholder="напр. Химия">
+            <button onclick="createRooms()">Создать</button>
+          </div>
+        </div>
+        <div id="room-chips" class="chips"></div>
+      </div>
+
+      <div id="db-teachers" class="subtab-page">
+        <div class="panel">
+          <h3>Импорт учителей из Excel</h3>
+          <p class="hint">Формат: Фамилия | Имя | Отчество | Предметы (через «;»)</p>
+          <input type="file" id="xlsx-file" accept=".xlsx">
+          <button onclick="importTeachers()">Загрузить</button>
+          <span id="import-msg"></span>
+        </div>
+        <div class="panel">
+          <h3>Добавить учителя вручную</h3>
+          <div class="row">
+            <input id="t-ln" placeholder="Фамилия"><input id="t-fn" placeholder="Имя">
+            <input id="t-mn" placeholder="Отчество">
+            <select id="t-room"></select>
+            <button onclick="createTeacher()">Добавить</button>
+          </div>
+        </div>
+        <div id="teacher-list-mini"></div>
+      </div>
+
+      <div id="db-subjects" class="subtab-page">
+        <div class="panel">
+          <h3>Предметы (можно группой, через запятую)</h3>
+          <div class="row">
+            <input id="subj-names" size="50" placeholder="Русский язык, Алгебра, Физика...">
+            <label><input type="checkbox" id="subj-pe"> физкультура</label>
+            <button onclick="createSubjects()">Добавить</button>
+          </div>
+        </div>
+        <div id="subject-chips" class="chips"></div>
+      </div>
+
+      <div id="db-calendar" class="subtab-page">
+        <div class="panel">
+          <h3>Учебный год</h3>
+          <div class="row">
+            <label>Название</label><input id="cy-name" value="2026/2027">
+            <label>Начало</label><input id="cy-start" type="date" value="2026-09-01">
+            <label>Окончание</label><input id="cy-end" type="date" value="2027-05-31">
+            <button onclick="saveYear()">Сохранить</button>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Четверти и каникулы</h3>
+          <div id="terms-box"></div>
+          <div class="row">
+            <label>№</label><input id="tm-num" type="number" value="1" style="width:50px">
+            <input id="tm-start" type="date"><input id="tm-end" type="date">
+            <label>каникулы с</label><input id="tm-hs" type="date">
+            <label>по</label><input id="tm-he" type="date">
+            <button onclick="saveTerm()">Сохранить четверть</button>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Звонки (время уроков и перемен)</h3>
+          <div id="bells-box"></div>
+          <button onclick="saveBells()">Сохранить звонки</button>
+        </div>
+        <div class="panel">
+          <h3>Праздничные дни</h3>
+          <div class="row">
+            <input id="hol-day" type="date"><input id="hol-title" placeholder="Название">
+            <button onclick="addHoliday()">Добавить</button>
+          </div>
+          <div id="hol-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== УЧИТЕЛЯ ===================== -->
+    <section id="tab-teachers" class="tab">
+      <h1>Учителя</h1>
+      <div class="filters">
+        <input id="t-search" placeholder="Поиск по фамилии..." oninput="loadTeachers()">
+        <select id="f-status" onchange="loadTeachers()">
+          <option value="">Все статусы</option><option>недогруз</option><option>норма</option><option>перегруз</option>
+        </select>
+      </div>
+      <table id="tbl-teachers">
+        <thead><tr><th>ФИО</th><th>Ставка</th><th>Неделя</th><th>Месяц</th><th>Четверть</th><th>Год</th><th>Статус</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div id="teacher-card" class="card hidden"></div>
+    </section>
+
+    <!-- ===================== ПАРАЛЛЕЛИ ===================== -->
+    <section id="tab-parallels" class="tab">
+      <h1>Параллели и классы</h1>
+      <div class="row"><label>Параллель</label><select id="pl-grade" onchange="loadPlan()"></select></div>
+      <div id="pl-classes" class="chips"></div>
+      <table id="tbl-plan">
+        <thead><tr><th>Предмет</th><th>Неделя</th><th>Месяц</th><th>Четверть</th><th>Год</th><th>Тип</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <button onclick="savePlan()">Сохранить план</button>
+    </section>
+
+    <!-- ===================== РАСПИСАНИЕ ===================== -->
+    <section id="tab-schedule" class="tab">
+      <h1>Расписание</h1>
+      <div class="toolbar">
+        <button class="primary" onclick="buildSchedule()">⚡ Построить эталонную неделю</button>
+        <button onclick="publishWeek()">📤 Тиражировать на неделю</button>
+        <select id="sch-week"></select>
+        <select id="sch-filter-class"><option value="">Все классы</option></select>
+        <select id="sch-filter-teacher"><option value="">Все учителя</option></select>
+        <button onclick="exportExcel()">⬇ Excel</button>
+        <button onclick="undoLast()">↶ Отменить</button>
+      </div>
+      <div id="sch-msg"></div>
+      <div class="grid-wrap"><table id="grid" class="timetable"></table></div>
+    </section>
+
+    <!-- ===================== АДМИНИСТРИРОВАНИЕ ===================== -->
+    <section id="tab-admin" class="tab">
+      <h1>Администрирование — замены</h1>
+      <div class="panel">
+        <div class="row">
+          <label>Учитель отсутствует:</label><select id="sub-teacher"></select>
+          <label>с</label><input id="sub-start" type="date">
+          <label>по</label><input id="sub-end" type="date">
+          <button class="primary" onclick="findSubstitutions()">Найти замены</button>
+        </div>
+      </div>
+      <div id="sub-proposals"></div>
+      <h2>Журнал замен</h2>
+      <table id="tbl-sublog"><thead><tr><th>Дата</th><th>Отсутствовал</th><th>Заместитель</th><th>Класс</th><th>Предмет</th><th>Неделя</th><th>День/урок</th><th>Часы</th><th>Статус</th></tr></thead><tbody></tbody></table>
+    </section>
+
+    <!-- ===================== РАЗРАБОТЧИК ===================== -->
+    <section id="tab-dev" class="tab">
+      <h1>Блок разработчика</h1>
+      <div class="panel">
+        <h3>Тестовая школа</h3>
+        <p class="hint">Программа сама создаст классы, кабинеты, учителей, планы и построит эталонное расписание.</p>
+        <div class="row">
+          <label>Классы (через запятую)</label><input id="dev-grades" value="5,6,7">
+          <label>Классов в параллели</label><input id="dev-cpg" type="number" value="3" style="width:60px">
+          <label>Кабинетов</label><input id="dev-rooms" type="number" value="40" style="width:60px">
+          <button class="primary" onclick="genTestSchool()">🧪 Сгенерировать</button>
+        </div>
+        <pre id="dev-out"></pre>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
