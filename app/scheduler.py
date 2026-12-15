@@ -2,9 +2,9 @@
 """Генератор эталонной недели (backtracking + MRV + мягкие штрафы).
 
 Правила (из ТЗ, в соответствии с СанПиН):
-  * Сложный предмет (>4 ч/нед) — можно до 2 уроков в день.
-  * Простой предмет (<=4 ч/нед) — строго 1 урок в день; между уроками
-    интервал >= 2 дней (Пн -> Ср минимум).
+  * Любой предмет — не более 2 уроков в день на класс.
+  * Одинаковые уроки одного класса не ставятся подряд (без «спаренных»
+    уроков внутри эталонной сетки).
   * Физкультура — не более 1 раза в день на класс.
   * Один учитель не может вести два урока одновременно (в разных классах).
   * Кабинет не может быть занят двумя классами одновременно.
@@ -64,22 +64,29 @@ def build_reference_week(klass_ids, max_backtracks=500000, seed=None):
             out.append((tid, rid))
         return out
 
-    def can_place(kid, sid, day, slot):
+    def _adj_same_day(kid, sid, day, slot):
+        """Есть ли уже этот предмет у класса в соседних слотах того же дня."""
+        for ds in (slot - 1, slot + 1):
+            cell = grid.get((kid, ds))
+            if cell and cell[0] == sid:
+                return True
+        return False
+
+    def can_place(kid, sid, day, slot, hard_only=False):
         if (kid, day, slot) in grid:
             return False
         subj = subjects[sid]
+        # первый урок не отдаём «сложным» (>4 ч/нед) — только если есть
+        # чем его занять из простых предметов (иначе правило мягкое)
+        if hard_only and slot == 1:
+            return False
         counts = subj_counts.get((kid, sid), {})
-        idx = DAYS.index(day)
-        if not subj.is_hard:
-            if counts.get(day, 0) >= 1:
-                return False
-            for nd in (DAYS[idx - 1] if idx > 0 else None,
-                       DAYS[idx + 1] if idx < len(DAYS) - 1 else None):
-                if nd and counts.get(nd, 0) > 0:
-                    return False
-        else:
-            if counts.get(day, 0) >= 2:
-                return False
+        # не более 2 уроков одного предмета в день на класс
+        if counts.get(day, 0) >= 2:
+            return False
+        # одинаковые уроки одного класса не ставятся подряд
+        if _adj_same_day(kid, sid, day, slot):
+            return False
         if subj.is_pe and pe_days.get((kid, day), 0) >= 1:
             return False
         return bool(free_assignments(kid, sid, day, slot))
@@ -140,31 +147,68 @@ def build_reference_week(klass_ids, max_backtracks=500000, seed=None):
     tasks = [(kid, sid) for kid, pr in plans.items() for sid, h in pr.items()]
     steps = [0]
 
-    def solve():
-        rem = [(k, s) for (k, s) in tasks if left[(k, s)] > 0]
-        if not rem:
-            return True
-        scored = []
-        for t in rem:
-            kid, sid = t
-            opts = [(d, s) for d in DAYS for s in range(1, MAX_LESSONS + 1)
-                    if can_place(kid, sid, d, s)]
-            if not opts:
-                return False
-            scored.append((len(opts), -left[t], t, opts))
-        scored.sort(key=lambda x: (x[0], x[1]))
-        _, _, (kid, sid), opts = scored[0]
-        rng.shuffle(opts)
-        opts.sort(key=lambda x: x[1])
-        for (d, s) in opts:
+    def _solve_phase(rem, forbid_slot1_hard):
+        """Backtracking по часам (kid,sid). Возвращает True, если все часы
+        из rem размещены; при неудаче состояние полностью восстанавливается."""
+        # упорядочиваем задачи: больше часов — раньше
+        order = sorted(rem, key=lambda t: -left[t])
+        idx = 0             # индекс текущей задачи в order
+        tried = [None] * len(order)   # ещё не испробованные опции задачи
+        pos = {}            # (kid,sid) -> список размещённых (day,slot)
+
+        def next_opts(kid, sid):
+            return [(d, s) for d in DAYS for s in range(1, MAX_LESSONS + 1)
+                    if can_place(kid, sid, d, s, hard_only=forbid_slot1_hard)]
+
+        while True:
+            if idx >= len(order):
+                return True
+            kid, sid = order[idx]
+            if left[(kid, sid)] <= 0:
+                idx += 1
+                continue
+            if tried[idx] is None:
+                opts = next_opts(kid, sid)
+                rng.shuffle(opts)
+                opts.sort(key=lambda x: x[1])
+                tried[idx] = opts
+            if not tried[idx]:
+                # задача невыполнима в текущем состоянии -> откат назад
+                del pos[(kid, sid)]
+                idx -= 1
+                if idx < 0:
+                    return False
+                pk, ps = order[idx]
+                d, s = pos[(pk, ps)].pop()
+                unplace(pk, ps, d, s)
+                tried[idx] = None
+                continue
+            d, s = tried[idx].pop()
             steps[0] += 1
             if steps[0] > max_backtracks:
-                return False
+                raise TimeoutError
             if place(kid, sid, d, s):
-                if solve():
-                    return True
-                unplace(kid, sid, d, s)
-        return False
+                left[(kid, sid)] -= 1
+                pos.setdefault((kid, sid), []).append((d, s))
+
+    def solve():
+        # Фаза 1: простые предметы (<=4 ч/нед) заполняют неделю, включая
+        # первые уроки. Фаза 2: сложные (>4 ч/нед) — с мягким правилом
+        # «первый урок не для тяжёлых», которое снимается при тупике.
+        try:
+            simple = [t for t in tasks if left[t] > 0 and not subjects[t[1]].is_hard]
+            if simple and not _solve_phase(simple, False):
+                return False
+            hard = [t for t in tasks if left[t] > 0 and subjects[t[1]].is_hard]
+            if hard:
+                if not _solve_phase(hard, True):
+                    # повтор без ограничения на 1-й урок
+                    steps[0] = 0
+                    if not _solve_phase([t for t in hard if left[t] > 0], False):
+                        return False
+            return all(left[t] <= 0 for t in tasks)
+        except TimeoutError:
+            return False
 
     ok = solve()
     if not ok:
